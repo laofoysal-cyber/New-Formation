@@ -66,6 +66,7 @@ h2{font-size:14px;font-weight:500;margin:12px 0 6px}
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}</script></head><body><main>
 <h1>Formation builder</h1><div class="bar"><button id="addPlayer" class="pri">＋ Add New Player (screenshots)</button><button id="srchBtn" class="pri">🔍 Player Search</button><button id="bkBtn">Backup</button><button id="rsBtn">Restore</button><input id="rsFile" type="file" accept="application/json,.json" hidden></div>
 <div class="bar"><select id="fs"></select><select id="teamStyle" title="Team Playing Style"><option>Long Ball Counter</option><option>Quick Counter</option><option>Possession Game</option><option>Out Wide</option><option>Long Ball</option></select><button id="mv">Move slots</button><button id="sb" class="pri">Save</button><button id="sv">Save file</button><button id="rs">Reset</button></div>
+<div class="bar"><button id="autoBtn" class="pri">⚡ Auto XI + Bench</button><button id="autoFill">Fill empty</button><button id="autoUndo" hidden>Undo auto</button><label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="capChk">Capello link-up</label></div>
 <div class="pitch" id="pt"></div>
 <div class="rt" id="rt"></div>
 <div class="avg" id="av"></div>
@@ -73,7 +74,7 @@ h2{font-size:14px;font-weight:500;margin:12px 0 6px}
 <p class="avg" id="sm"></p>
 </main>
 <div class="ov" id="ov"></div>
-<div class="sh" id="sh"><div class="hd"><span id="st"></span><select id="ps"></select><button id="cl">Close</button></div>
+<div class="sh" id="sh"><div class="hd"><span id="st"></span><select id="ps"></select><button id="apk">⚡ Auto pick</button><button id="cl">Close</button></div>
 <input id="q" type="search" placeholder="Search player" autocomplete="off">
 <div class="ct" id="ct"></div>
 <select id="so"></select>
@@ -285,7 +286,56 @@ hideAdd();render();document.getElementById('sm').textContent='Saved '+name+' ('+
 
 
 
-(function(){var KEYS=["formation_builder_v1","fb_custom_v1","skill_training_v3","skill_training_v3_t"];
+var capOn=false,undoPack=null,EXC={};
+try{var _e=localStorage.getItem('fb_excl_v1');EXC=_e==null?{"Hamza Choudhury":1}:JSON.parse(_e)}catch(e){}
+function isExcl(n){return !!EXC[n]}
+function toggleExcl(n){if(EXC[n])delete EXC[n];else EXC[n]=1;try{localStorage.setItem('fb_excl_v1',JSON.stringify(EXC))}catch(e){}}
+function teamChem(asg){var c=0,at=function(pos){var r=[];S.sl.forEach(function(o,k){if(o.p==pos&&asg[k]>=0)r.push(P[asg[k]])});return r},has=function(p,a){var st=nn(p[2]);return a.some(function(x){return st.indexOf(x)>-1})};
+var cb=at('CB');if(cb.length==2){var d=cb.filter(function(p){return has(p,['destroyer'])}).length;c+=d==1?.5:-.3}
+var fb=at('LB').concat(at('RB'));if(fb.length==2){var n=fb.filter(function(p){return has(p,['attackingfullback','fullbackfinisher'])}).length;c+=n==1?.3:n==2?-.4:0}
+var cf=at('CF');if(cf.length==2){var dr=cf.filter(function(p){return has(p,['deeplyingforward'])}).length,fi=cf.filter(function(p){return has(p,['goalpoacher','foxinthebox'])}).length;if(dr==1&&fi>=1)c+=.4;else if(dr==2)c-=.3}
+var dm=at('DMF');if(dm.length)c+=dm.some(function(p){return has(p,['anchorman','destroyer'])})?.3:-.3;return c}
+function totalOf(asg){var s=0;S.sl.forEach(function(o,k){if(asg[k]>=0)s+=slotScore(P[asg[k]],o.p)});return s+teamChem(asg)}
+function slotScore(p,pos){var sc=pscore(p,pos),v=sc<0?0:s10(sc);if(col(p[1])!=col(pos))v=Math.max(0,v-1.5);var b=0;if(capOn){var st=nn(p[2]);if(pos=='DMF'&&st.indexOf('orchestrator')>-1)b+=0.8;if(pos=='CF'&&st.indexOf('goalpoacher')>-1)b+=0.6}
+return 0.72*v+0.1*styleFit(p,pos)+0.1*chemistryFit(p,S.teamStyle)+b}
+function ownScore(p){var sc=pscore(p,p[1]);return sc<0?0:s10(sc)}
+function autoPick(all){
+var asg=S.sl.map(function(o){return all?-1:o.i}),ben=S.b.map(function(i){return all?-1:i});
+function nameUsed(nm,except){for(var k=0;k<asg.length;k++)if(k!=except&&asg[k]>=0&&P[asg[k]][0]==nm)return true;return ben.some(function(i){return i>=0&&P[i][0]==nm})}
+var pairs=[];S.sl.forEach(function(o,k){if(asg[k]>=0)return;P.forEach(function(p,i){if(!EXC[p[0]])pairs.push([slotScore(p,o.p),k,i])})});
+pairs.sort(function(a,b){return b[0]-a[0]});pairs.forEach(function(x){if(asg[x[1]]>=0||nameUsed(P[x[2]][0],-1))return;asg[x[1]]=x[2]});
+var free=function(k){return !all?S.sl[k].i<0:true};
+for(var pass=0;pass<4;pass++){var ch=false;
+S.sl.forEach(function(o,k){if(!free(k))return;var cur=asg[k],best=cur,bs=totalOf(asg);
+P.forEach(function(p,i){if(i==cur||EXC[p[0]]||nameUsed(p[0],k))return;asg[k]=i;var s=totalOf(asg);if(s>bs+1e-9){bs=s;best=i}});asg[k]=best;if(best!=cur)ch=true});
+S.sl.forEach(function(o,k){if(!free(k))return;S.sl.forEach(function(q,l){if(l<=k||!free(l))return;var a=asg[k],b=asg[l];if(a<0||b<0)return;var s0=totalOf(asg);asg[k]=b;asg[l]=a;if(totalOf(asg)>s0+1e-9)ch=true;else{asg[k]=a;asg[l]=b}})});
+if(!ch)break}
+S.sl.forEach(function(o,k){o.i=asg[k]});
+var cnt={};S.sl.forEach(function(o){cnt[o.p]=(cnt[o.p]||0)+1});
+var need=["GK"];["CB","LB","RB","DMF","CMF","AMF","SS","LMF","RMF","LWF","RWF","CF"].forEach(function(q){if(cnt[q]){need.push(q);if((q=="CB"||q=="CF"||q=="CMF")&&cnt[q]>1)need.push(q)}});
+ben.forEach(function(i){if(i<0)return;var ix=need.indexOf(P[i][1]);if(ix>-1)need.splice(ix,1)});
+function bestFor(pos){var b=-1,bs=-1;P.forEach(function(p,i){if(EXC[p[0]]||nameUsed(p[0],-1)||S.sl.some(function(o){return o.i>=0&&P[o.i][0]==p[0]}))return;var s=slotScore(p,pos);if(s>bs){bs=s;b=i}});return b}
+for(var k=0;k<ben.length;k++){if(ben[k]>=0)continue;var pos=need.shift(),i;
+if(pos)i=bestFor(pos);else{var bi=-1,bsc=-1;P.forEach(function(p,j){if(EXC[p[0]]||nameUsed(p[0],-1)||S.sl.some(function(o){return o.i>=0&&P[o.i][0]==p[0]}))return;var s=ownScore(p);if(s>bsc){bsc=s;bi=j}});i=bi}
+ben[k]=i}
+S.b=ben}
+function runAuto(all){undoPack=pack();document.getElementById('autoUndo').hidden=false;autoPick(all);sv();render();var r=rate();document.getElementById('sm').textContent='Auto select done'+(Object.keys(EXC).length?' (skipped '+Object.keys(EXC).length+' excluded player(s))':'')+'. Rating '+r.all.toFixed(1)+'/10 for '+S.f+', '+S.teamStyle+(capOn?', Capello link-up':'')+'. Tap Undo if you do not like it.'}
+document.getElementById('autoBtn').onclick=function(){runAuto(true)};
+document.getElementById('autoFill').onclick=function(){runAuto(false)};
+document.getElementById('capChk').onchange=function(){capOn=this.checked};
+document.getElementById('autoUndo').onclick=function(){if(!undoPack)return;var ts=S.teamStyle,f=S.f;S=unpack(undoPack);S.teamStyle=ts;sv();render();this.hidden=true;document.getElementById('sm').textContent='Undone.'};
+
+document.getElementById('apk').onclick=function(){if(!pk)return;
+function usedElsewhere(nm){return S.sl.some(function(o,k){return o.i>=0&&P[o.i][0]==nm&&!(pk.t=='s'&&k==pk.k)})||S.b.some(function(x,k){return x>=0&&P[x][0]==nm&&!(pk.t=='b'&&k==pk.k)})}
+var best=-1,bs=-1e9,why='';
+if(pk.t=='s'){var k=pk.k,pos=S.sl[k].p,asg=S.sl.map(function(o){return o.i});
+P.forEach(function(p,i){if(EXC[p[0]]||usedElsewhere(p[0]))return;asg[k]=i;var s=slotScore(p,pos)+teamChem(asg);if(s>bs){bs=s;best=i}});why=pos+' slot'}
+else{var cnt={};S.sl.forEach(function(o){cnt[o.p]=(cnt[o.p]||0)+1});var need=['GK'];['CB','LB','RB','DMF','CMF','AMF','SS','LMF','RMF','LWF','RWF','CF'].forEach(function(q){if(cnt[q]){need.push(q);if((q=='CB'||q=='CF'||q=='CMF')&&cnt[q]>1)need.push(q)}});
+S.b.forEach(function(i,k){if(i<0||k==pk.k)return;var ix=need.indexOf(P[i][1]);if(ix>-1)need.splice(ix,1)});var pos2=need[0];
+P.forEach(function(p,i){if(EXC[p[0]]||usedElsewhere(p[0]))return;var s=pos2?slotScore(p,pos2):ownScore(p);if(s>bs){bs=s;best=i}});why=pos2?'bench cover for '+pos2:'best remaining on bench'}
+if(best<0){document.getElementById('sm').textContent='No player available to pick.';return}
+put(best);var nmx=P[best][0],ps=P[best][1];close();document.getElementById('sm').textContent='Auto picked '+nmx+' ('+ps+') for '+why+'.'};
+(function(){var KEYS=["formation_builder_v1","fb_custom_v1","fb_excl_v1","skill_training_v3","skill_training_v3_t"];
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();localStorage.setItem("fb_schema","3")}catch(e){}
 function all(){var o={app:"FormationBuilder",v:3,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v});return o}
 function msg(t){document.getElementById("sm").textContent=t}
@@ -350,13 +400,13 @@ const cols=g[2].map(k=>ps.slice().sort((a,b)=>(b[6][k]==null?-1:b[6][k])-(a[6][k
 return o+table(['#'].concat(g[2].map(k=>K[k])),ps.map((_,i)=>'<tr><td>'+(i+1)+'</td>'+cols.map((c,j)=>'<td'+(i==0?' class="hi"':'')+'>'+E(c[i][0])+' <b>'+v(c[i][6][g[2][j]])+'</b></td>').join('')+'</tr>'))}
 function rankOf(k,val){let n=0,t=0;P.forEach(p=>{if(p[6][k]!=null){t++;if(p[6][k]>val)n++}});return '#'+(n+1)+'/'+t}
 function slotOf(i){const s=S.sl.findIndex(o=>o.i==i);if(s>-1)return 'XI slot '+(s+1)+' ('+S.sl[s].p+')';const b=S.b.indexOf(i);return b>-1?'Bench '+(b+1):'Not in your squad'}
-function detail(i){const p=P[i],a=p[6];let o='<button class="bk" data-back="1">← Back to search</button><div class="dh"><img src="'+p[8]+'" alt=""><div><h3>'+E(p[0])+'</h3><div class="n">'+p[1]+(p[9]?' · Rating '+p[9]:'')+'</div><div class="n">'+slotOf(i)+'</div></div></div>'+(function(){const o=P.map((q,j)=>[q,j]).filter(x=>x[0][0]==p[0]&&x[1]!=i);return o.length?'<div class="chips"><span class="n">Also plays:</span>'+o.map(x=>'<button data-d="'+x[1]+'">'+x[0][1]+(x[0][9]?' '+x[0][9]:'')+'</button>').join('')+'</div>':''})();
+function detail(i){const p=P[i],a=p[6];let o='<button class="bk" data-back="1">← Back to search</button> <button class="bk" data-ex="'+i+'">'+(isExcl(p[0])?'⛔ Excluded: tap to include in auto select':'Exclude from auto select (not owned)')+'</button><div class="dh"><img src="'+p[8]+'" alt=""><div><h3>'+E(p[0])+'</h3><div class="n">'+p[1]+(p[9]?' · Rating '+p[9]:'')+'</div><div class="n">'+slotOf(i)+'</div></div></div>'+(function(){const o=P.map((q,j)=>[q,j]).filter(x=>x[0][0]==p[0]&&x[1]!=i);return o.length?'<div class="chips"><span class="n">Also plays:</span>'+o.map(x=>'<button data-d="'+x[1]+'">'+x[0][1]+(x[0][9]?' '+x[0][9]:'')+'</button>').join('')+'</div>':''})();
 o+='<dl><dt>Playing style</dt><dd>'+E(p[2])+'</dd><dt>Boosters</dt><dd>'+E(p[3]||'—')+'</dd><dt>Progression</dt><dd>'+E(p[4]||'—')+'</dd><dt>Additional skills (+)</dt><dd>'+E(p[5]||'—')+'</dd>'+(p[10]?'<dt>Other skills</dt><dd>'+E(p[10])+'</dd>':'')+'</dl>';
 GRP.forEach(g=>{const ks=g[1].filter(k=>a[k]!=null);if(!ks.length)return;o+='<h4>'+g[0]+'</h4>'+ks.map(k=>'<div class="ar"><span>'+K[k]+'</span><b style="background:'+col(a[k])+'">'+a[k]+'</b><i>'+rankOf(k,a[k])+'</i></div>').join('')});
 const bs=[];return o}
 let qv='';
 function results(){const q=qv.trim().toLowerCase(),ix=P.map((_,i)=>i).filter(i=>!q||(P[i][0]+' '+P[i][1]+' '+P[i][2]).toLowerCase().indexOf(q)>-1);
-return ix.map(i=>'<div class="sr" data-d="'+i+'"><img src="'+P[i][8]+'" alt=""><div><b>'+E(P[i][0])+'</b><div class="n">'+P[i][1]+(P[i][9]?' · '+P[i][9]:'')+' · '+E(P[i][2])+'</div></div></div>').join('')||'<p class="n">No player found.</p>'}
+return ix.map(i=>'<div class="sr" data-d="'+i+'"><img src="'+P[i][8]+'" alt=""><div><b>'+E(P[i][0])+(isExcl(P[i][0])?' ⛔':'')+'</b><div class="n">'+P[i][1]+(P[i][9]?' · '+P[i][9]:'')+' · '+E(P[i][2])+'</div></div></div>').join('')||'<p class="n">No player found.</p>'}
 function searchView(){return '<input id="pq" class="pq" type="search" placeholder="Search player name, position or style" autocomplete="off" value="'+E(qv)+'"><div id="pr">'+results()+'</div>'}
 function show(w){content.className='vw';content.dataset.w=w;
 if(w=='skills'){content.className='';content.innerHTML='<iframe title="Skill tracker"></iframe>';content.firstChild.srcdoc=trackerHTML;return}
@@ -366,8 +416,9 @@ const sb=document.getElementById('srchBtn');if(sb)sb.addEventListener('click',()
 document.getElementById('refClose').addEventListener('click',()=>modal.classList.remove('open'));
 modal.addEventListener('click',e=>{if(e.target===modal)modal.classList.remove('open')});
 document.querySelectorAll('#refHeader [data-ref]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.ref)));
-content.addEventListener('click',e=>{const t=e.target.closest('[data-rp],[data-d],[data-back]');if(!t)return;
+content.addEventListener('click',e=>{const t=e.target.closest('[data-rp],[data-d],[data-back],[data-ex]');if(!t)return;
 if(t.dataset.rp){rp=t.dataset.rp;content.innerHTML=rankView()}
+else if(t.dataset.ex!==undefined){toggleExcl(P[+t.dataset.ex][0]);content.innerHTML=detail(+t.dataset.ex)}
 else if(t.dataset.d!==undefined){content.innerHTML=detail(+t.dataset.d);content.scrollTop=0}
 else{content.innerHTML=searchView()}});
 content.addEventListener('input',e=>{if(e.target.id=='pq'){qv=e.target.value;document.getElementById('pr').innerHTML=results()}});
